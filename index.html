@@ -744,7 +744,25 @@ async function processPDF(file,fileIdx,totalFiles){
       canvas.width=viewport.width;canvas.height=viewport.height;
       await labelPage.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
 
-      labels.push({canvas,productName,qty,translation,orderId,sku,fileName:file.name,platform:'amazon'});
+      // Text positions (as fractions of the page) so the output PDF can carry an
+      // invisible, selectable/copyable text layer over the rasterized label.
+      const textLayer=[];
+      try {
+        const vp1=labelPage.getViewport({scale:1});
+        for(const it of texts[i].items){
+          const str=it.str.replace(/[^\x20-\xFF]/g,'');
+          if(!str.trim() || Math.abs(it.transform[1])>0.01) continue; // skip blanks + rotated text
+          textLayer.push({
+            str,
+            fx: it.transform[4]/vp1.width,
+            fy: (vp1.height-it.transform[5])/vp1.height, // baseline, from the top
+            fw: it.width/vp1.width,
+            fh: Math.hypot(it.transform[2],it.transform[3])/vp1.height
+          });
+        }
+      } catch(tlErr) { console.warn('Text layer skipped:', tlErr.message); }
+
+      labels.push({canvas,productName,qty,translation,orderId,sku,textLayer,fileName:file.name,platform:'amazon'});
       } catch(labelErr) {
         console.warn('Skipping label due to error:', labelErr.message);
       }
@@ -1076,6 +1094,24 @@ async function generatePDF(labels,filename){
     else{imgH=availH;imgW=imgH/aspect;}
     const imgX=border+(usableW-imgW)/2;
     doc.addImage(imgData,'JPEG',imgX,border,imgW,imgH);
+
+    // Invisible text layer: the label above is an image, so this is what makes
+    // its text selectable/copyable in any PDF viewer. Nothing visible changes.
+    if(lb.textLayer && lb.textLayer.length){
+      doc.setFont('helvetica','normal');
+      lb.textLayer.forEach(t=>{
+        let fs=t.fh*imgH*72/25.4;           // font size in pt from the text height
+        if(fs<1) return;
+        doc.setFontSize(fs);
+        const measured=doc.getTextWidth(t.str);
+        const target=t.fw*imgW;
+        if(measured>0 && target>0){         // stretch/shrink so the selection box matches the printed text
+          fs=Math.min(fs*1.4,Math.max(fs*0.6,fs*target/measured));
+          doc.setFontSize(fs);
+        }
+        doc.text(t.str, imgX+t.fx*imgW, border+t.fy*imgH, {renderingMode:'invisible'});
+      });
+    }
 
     if(hasInfo){
       const blockY=border+imgH+2;
