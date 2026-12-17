@@ -965,19 +965,34 @@ async function makeTranslationStrip(outDoc, widthPt, translation, qty){
 // Flipkart: append the strip below the (already cropped) label image.
 async function addInfoFooter(outDoc, embedded, outWidthPt, baseHeightPt, translation, qty){
   const strip = await makeTranslationStrip(outDoc, outWidthPt, translation, qty);
+  // Blank ~1cm strip at the bottom: printers clip the last bit of the page
+  // (paper curl / small margin), so content sits above it. The page number
+  // is stamped inside this strip.
+  const BOTTOM_MARGIN_PT = 28.35;
   if(!strip){
-    const page = outDoc.addPage([outWidthPt, baseHeightPt]);
-    page.drawPage(embedded, {x:0, y:0, width:outWidthPt, height:baseHeightPt});
+    const page = outDoc.addPage([outWidthPt, baseHeightPt + BOTTOM_MARGIN_PT]);
+    page.drawPage(embedded, {x:0, y:BOTTOM_MARGIN_PT, width:outWidthPt, height:baseHeightPt});
     return;
   }
-  // Blank ~1cm strip below the footer: printers clip the last bit of the
-  // page (paper curl / small margin), so the footer text sits above it.
-  const BOTTOM_MARGIN_PT = 28.35;
   const page = outDoc.addPage([outWidthPt, baseHeightPt + strip.stripPt + BOTTOM_MARGIN_PT]);
   page.drawPage(embedded, {x:0, y: strip.stripPt + BOTTOM_MARGIN_PT, width: outWidthPt, height: baseHeightPt});
   page.drawImage(strip.pngImage, {x:0, y: BOTTOM_MARGIN_PT, width: outWidthPt, height: strip.stripPt});
 }
 
+
+// ── Shared (pdf-lib outputs): stamp "Page x of y" at the very bottom ─────
+// Tiny text in the bottom margin of every page of the finished file.
+async function stampPageNumbers(outDoc){
+  const { StandardFonts, rgb } = PDFLib;
+  const font = await outDoc.embedFont(StandardFonts.Helvetica);
+  const pages = outDoc.getPages();
+  const size = 6;
+  pages.forEach((pg, i) => {
+    const text = `Page ${i+1} of ${pages.length}`;
+    const w = font.widthOfTextAtSize(text, size);
+    pg.drawText(text, { x: (pg.getWidth()-w)/2, y: 8, size, font, color: rgb(0,0,0) });
+  });
+}
 
 async function generateFlipkartPDF(labels, filename){
   showToast('Generating Flipkart PDF...');
@@ -1002,6 +1017,7 @@ async function generateFlipkartPDF(labels, filename){
     await addInfoFooter(outDoc, embedded, OUT_WIDTH_PT, outHeight, lb.translation, lb.qty);
   }
 
+  await stampPageNumbers(outDoc);
   const pdfBytes = await outDoc.save();
   const blob = new Blob([pdfBytes], {type:'application/pdf'});
   const url  = URL.createObjectURL(blob);
@@ -1118,6 +1134,12 @@ async function generatePDF(labels,filename){
         doc.text(qtyText,qtyX,row2Y);
       }
     }
+
+    // Page number at the very bottom, tiny
+    doc.setFont('helvetica','normal');
+    doc.setFontSize(5);
+    doc.setTextColor(0,0,0);
+    doc.text(`Page ${i+1} of ${labels.length}`, pageW/2, pageH-1.2, {align:'center'});
   }
   doc.save(filename);
   showToast(`✓ Saved ${filename}`);
@@ -1407,6 +1429,7 @@ async function generateMeeshoPDF(labels, filename){
     await addInfoFooter(outDoc, embedded, pw, ph, lb.translation, lb.qty);
   }
 
+  await stampPageNumbers(outDoc);
   const pdfBytes = await outDoc.save();
   const blob = new Blob([pdfBytes], {type:'application/pdf'});
   const url  = URL.createObjectURL(blob);
