@@ -1004,11 +1004,11 @@ async function stampPageNumbers(outDoc){
   const { StandardFonts, rgb } = PDFLib;
   const font = await outDoc.embedFont(StandardFonts.Helvetica);
   const pages = outDoc.getPages();
-  const size = 6;
   pages.forEach((pg, i) => {
+    const size = pg.getWidth() > 400 ? 10 : 8; // A4 (Meesho) vs 4-inch label (Flipkart)
     const text = `Page ${i+1} of ${pages.length}`;
     const w = font.widthOfTextAtSize(text, size);
-    pg.drawText(text, { x: (pg.getWidth()-w)/2, y: 8, size, font, color: rgb(0,0,0) });
+    pg.drawText(text, { x: (pg.getWidth()-w)/2, y: 9, size, font, color: rgb(0,0,0) });
   });
 }
 
@@ -1173,9 +1173,9 @@ async function generatePDF(labels,filename){
 
     // Page number at the very bottom, tiny
     doc.setFont('helvetica','normal');
-    doc.setFontSize(5);
+    doc.setFontSize(7);
     doc.setTextColor(0,0,0);
-    doc.text(`Page ${i+1} of ${labels.length}`, pageW/2, pageH-1.2, {align:'center'});
+    doc.text(`Page ${i+1} of ${labels.length}`, pageW/2, pageH-1.0, {align:'center'});
   }
   doc.save(filename);
   showToast(`✓ Saved ${filename}`);
